@@ -6,5 +6,6 @@ license.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 [dependencies]
+avm-wallet-gateway={path="../../support/wallet-gateway"}
 avm-contract-sdk = { path = "../../vendor/avm-contract-sdk" }
 avm-procurement-council = { path = "../council", default-features = false }
