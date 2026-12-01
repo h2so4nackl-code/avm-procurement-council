@@ -118,4 +118,6 @@ fn process(input: MessageInput<'_>) -> Result<MessageOutput, u32> {
     Ok(out)
 }
 #[cfg(target_arch = "wasm32")]
-avm_contract_sdk::export_message_contract!(Receiver, arena_bytes = 131_072);
+avm_contract_sdk::export_message_contract!(NetworkReceiver, arena_bytes = 131_072);
+
+pub type NetworkReceiver = avm_wallet_gateway::Gateway<Receiver,false>;

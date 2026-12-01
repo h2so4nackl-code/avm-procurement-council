@@ -58,7 +58,7 @@ impl Config {
         Ok(())
     }
     pub fn encode(&self) -> Vec<u8> {
-        let mut w = Vec::new();
+        let mut w = Vec::with_capacity(CONFIG_BYTES);
         w.push(self.members.len() as u8);
         w.push(self.threshold);
         w.extend_from_slice(&[0; 2]);
@@ -70,6 +70,13 @@ impl Config {
         w
     }
     pub fn decode(b: &[u8]) -> Result<Self> {
+        let c = Self::decode_fields(b)?;
+        c.validate()?;
+        Ok(c)
+    }
+    // State::decode performs the complete Config validation in State::validate.
+    // Sharing field decoding avoids validating the identical object twice.
+    fn decode_fields(b: &[u8]) -> Result<Self> {
         if b.len() != CONFIG_BYTES || b[2..4] != [0; 2] {
             return Err(ARGS);
         }
@@ -80,7 +87,7 @@ impl Config {
         let mut r = Reader::new(&b[4..]);
         let delay = r.u32()?;
         let fuel = r.u128()?;
-        let mut members = Vec::new();
+        let mut members = Vec::with_capacity(n);
         for i in 0..MAX_MEMBERS {
             let k = r.array()?;
             if i < n {
@@ -95,7 +102,6 @@ impl Config {
             delay,
             fuel,
         };
-        c.validate()?;
         Ok(c)
     }
     fn bit(&self, k: [u8; 32]) -> Result<u8> {
@@ -125,6 +131,12 @@ pub struct Order {
 }
 impl Order {
     pub fn proposal(b: &[u8]) -> Result<Self> {
+        let order = Self::proposal_fields(b)?;
+        order.basic()?;
+        Ok(order)
+    }
+    // The full decoded State validates each order before returning it.
+    fn proposal_fields(b: &[u8]) -> Result<Self> {
         if b.len() != ORDER_ARGS_BYTES {
             return Err(ARGS);
         }
@@ -154,11 +166,10 @@ impl Order {
             delivery: [0; 32],
             paid: 0,
         };
-        o.basic()?;
         Ok(o)
     }
     pub fn proposal_bytes(&self) -> Vec<u8> {
-        let mut b = Vec::new();
+        let mut b = Vec::with_capacity(ORDER_ARGS_BYTES);
         b.extend_from_slice(&self.vendor);
         put_address(&mut b, self.receiver);
         b.extend_from_slice(&self.specification);
@@ -245,11 +256,7 @@ impl State {
             || self.resume_votes & !mask != 0
             || (!self.paused && self.resume_votes != 0)
             || self.resume_votes.count_ones() >= u32::from(self.config.threshold)
-            || self
-                .receipts
-                .iter()
-                .enumerate()
-                .any(|(i, h)| *h == [0; 32] || self.receipts[..i].contains(h))
+            || !unique_nonzero_receipts(&self.receipts)
         {
             return Err(STATE);
         }
@@ -301,7 +308,8 @@ impl State {
         Ok(())
     }
     pub fn encode(&self) -> Vec<u8> {
-        let mut b = Vec::from(*b"APC1");
+        let mut b = Vec::with_capacity(STATE_BYTES);
+        b.extend_from_slice(b"APC1");
         b.extend_from_slice(&self.config.encode());
         for x in [self.deposited, self.spent, self.reserved] {
             b.extend_from_slice(&x.to_le_bytes());
@@ -341,7 +349,7 @@ impl State {
             return Err(STATE);
         }
         let mut r = Reader::new(&b[4..]);
-        let config = Config::decode(r.take(CONFIG_BYTES)?).map_err(|_| STATE)?;
+        let config = Config::decode_fields(r.take(CONFIG_BYTES)?).map_err(|_| STATE)?;
         let deposited = r.u128()?;
         let spent = r.u128()?;
         let reserved = r.u128()?;
@@ -371,9 +379,9 @@ impl State {
             }),
             _ => return Err(STATE),
         };
-        let mut orders = Vec::new();
+        let mut orders = Vec::with_capacity(n);
         for _ in 0..n {
-            let mut o = Order::proposal(r.take(ORDER_ARGS_BYTES)?).map_err(|_| STATE)?;
+            let mut o = Order::proposal_fields(r.take(ORDER_ARGS_BYTES)?).map_err(|_| STATE)?;
             o.stage = r.u8()?;
             o.phase = r.u8()?;
             o.votes = r.u8()?;
@@ -384,7 +392,7 @@ impl State {
             o.paid = r.u128()?;
             orders.push(o);
         }
-        let mut receipts = Vec::new();
+        let mut receipts = Vec::with_capacity(count);
         for _ in 0..count {
             receipts.push(r.array()?);
         }
@@ -407,6 +415,47 @@ impl State {
         Ok(s)
     }
 }
+// Validate the same uniqueness invariant without quadratic callback work.
+// Sort a copy: the wire order and replay history remain unchanged.
+fn unique_nonzero_receipts(receipts: &[[u8; 32]]) -> bool {
+    let mut sorted: Vec<_> = receipts.iter().collect();
+    sorted.sort_unstable();
+    sorted.first().is_none_or(|h| **h != [0; 32])
+        && sorted.windows(2).all(|pair| pair[0] != pair[1])
+}
+
+#[cfg(test)]
+mod callback_receipt_validation {
+    use super::unique_nonzero_receipts;
+    #[test]
+    fn decoded_state_still_rejects_invalid_config_and_order() {
+        use super::{Config, State, Order, AccountAddress, ARGS, STATE};
+        let mut config=Config{members:vec![[1;32],[2;32]],threshold:2,delay:1,fuel:10000};
+        assert!(State::decode(&State::new(config.clone()).encode()).is_ok());
+        config.members[1]=config.members[0];
+        assert_eq!(Config::decode(&config.encode()),Err(ARGS));
+        assert_eq!(State::decode(&State::new(config).encode()),Err(STATE));
+        let config=Config{members:vec![[1;32],[2;32]],threshold:2,delay:1,fuel:10000};
+        let mut state=State::new(config);
+        state.orders.push(Order{vendor:[0;32],receiver:AccountAddress{dapp_id:[0;32],account_id:[0;32]},specification:[0;32],amounts:[0;4],deadline:0,stages:0,stage:0,phase:0,votes:0,cancel_votes:0,revision:0,ready_at:0,delivery:[0;32],paid:0});
+        assert_eq!(State::decode(&state.encode()),Err(STATE));
+    }
+    #[test]
+    fn maximum_history_keeps_order_and_rejects_nonadjacent_replay() {
+        let receipts: Vec<_> = (1..=64u8).rev().map(|n| [n; 32]).collect();
+        let original = receipts.clone();
+        assert!(unique_nonzero_receipts(&receipts));
+        assert_eq!(receipts, original);
+        let mut duplicate = receipts.clone();
+        duplicate[63] = duplicate[0];
+        assert!(!unique_nonzero_receipts(&duplicate));
+        let mut zero = receipts;
+        zero[31] = [0; 32];
+        assert!(!unique_nonzero_receipts(&zero));
+        assert!(unique_nonzero_receipts(&[]));
+    }
+}
+
 pub struct Council;
 impl Contract for Council {
     fn init(input: MessageInput<'_>) -> MessageOutput {
@@ -795,33 +844,42 @@ pub struct Reader<'a> {
     p: usize,
 }
 impl<'a> Reader<'a> {
+    #[inline(always)]
     pub fn new(b: &'a [u8]) -> Self {
         Self { b, p: 0 }
     }
+    #[inline(always)]
     pub fn remaining(&self) -> usize {
         self.b.len() - self.p
     }
+    #[inline(always)]
     pub fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.p.checked_add(n).ok_or(ARGS)?;
         let b = self.b.get(self.p..end).ok_or(ARGS)?;
         self.p = end;
         Ok(b)
     }
+    #[inline(always)]
     pub fn array<const N: usize>(&mut self) -> Result<[u8; N]> {
         self.take(N)?.try_into().map_err(|_| ARGS)
     }
+    #[inline(always)]
     pub fn u8(&mut self) -> Result<u8> {
         Ok(self.array::<1>()?[0])
     }
+    #[inline(always)]
     pub fn u32(&mut self) -> Result<u32> {
         Ok(u32::from_le_bytes(self.array()?))
     }
+    #[inline(always)]
     pub fn u64(&mut self) -> Result<u64> {
         Ok(u64::from_le_bytes(self.array()?))
     }
+    #[inline(always)]
     pub fn u128(&mut self) -> Result<u128> {
         Ok(u128::from_le_bytes(self.array()?))
     }
+    #[inline(always)]
     pub fn address(&mut self) -> Result<AccountAddress> {
         Ok(AccountAddress {
             dapp_id: self.array()?,
@@ -830,4 +888,17 @@ impl<'a> Reader<'a> {
     }
 }
 #[cfg(all(target_arch = "wasm32", feature = "guest"))]
-avm_contract_sdk::export_message_contract!(Council, arena_bytes = 131_072);
+avm_contract_sdk::export_message_contract!(NetworkCouncil, arena_bytes = 131_072);
+
+/// Fresh deployment wrapper: immutable full wallet bindings, original approval logic.
+pub type NetworkCouncil = avm_wallet_gateway::Gateway<Council,true,NetworkWalletPolicy>;
+
+/// Verified key delegation adds only identities recognized by application state.
+pub struct NetworkWalletPolicy;
+impl avm_wallet_gateway::WalletPolicy for NetworkWalletPolicy {
+    const ENABLED:bool=true;
+    fn has_role(state:&[u8],key:&[u8;32])->bool {
+        State::decode(state).is_ok_and(|s| s.config.members.contains(key) || s.orders.iter().any(|o|o.vendor==*key))
+    }
+    fn transient(method:u64)->bool { method==ids::TOPUP }
+}

@@ -150,5 +150,11 @@ def run(sdk,output):
             output.write_text(json.dumps(result,indent=2)+'\n');print('Procurement real AVM journey: PASS')
         except Exception:
             output.write_text(json.dumps({'status':'FAIL','journal':stand.log},indent=2)+'\n');raise
+# SDK067_CLI_WALLET_ROUTE
+if __name__ == "__main__":
+    from sdk067_wallet_journey import run as _sdk067_run
+    _legacy_business_run = run
+    def run(sdk, output): return _sdk067_run(sdk, ROOT, "council", output)
+
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--sdk',type=Path,required=True);p.add_argument('--output',type=Path,default=ROOT/'evidence/avm-e2e.json');a=p.parse_args();run(a.sdk.resolve(),a.output.resolve())

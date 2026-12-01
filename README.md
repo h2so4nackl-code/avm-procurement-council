@@ -1,3 +1,5 @@
+> SDK 0.6.7 migration: see [MIGRATION-SDK067.md](MIGRATION-SDK067.md) for current build, wallet routing and qualification limits.
+
 # AVM Procurement Council
 
 [Review guide](docs/REVIEW.md) · [CI workflow](.github/workflows/qualification.yml)
