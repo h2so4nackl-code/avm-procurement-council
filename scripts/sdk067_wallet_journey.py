@@ -208,7 +208,7 @@ def run(sdk,root,main,output,proof_mode=False,scenario=None,council_stress=False
   spec=importlib.util.spec_from_file_location('capacity_oracle',root/'scripts'/f'{scenario}.py');oracle=importlib.util.module_from_spec(spec);spec.loader.exec_module(oracle)
   oracle.run(sdk,output)
  else:m.run(sdk,output)
- row=json.loads(output.read_text());row['sdk_release']='avm-dev-9771f1638e96-sdk-6adc85f1ff37';row['execution']='actual local-stand WASM; not Shellnet'
+ row=json.loads(output.read_text());mfest=json.loads((sdk/'BUILD-MANIFEST.json').read_text());row['sdk_release']='avm-dev-'+mfest['ackinacki_commit'][:12]+'-sdk-'+mfest['sdk_commit'][:12];row['execution']='actual local-stand WASM; not Shellnet'
  row['measured_memory_peaks_by_code']={k:v for instance in instances for k,v in instance.peaks.items()}
  row['tested_artifact_sha256']={k:v for instance in instances for k,v in instance.artifact_hashes.items()}
  if council_stress:row['maximum_configuration_fixture']={'members':5,'distinct_vendors':8,'full_wallet_bindings':13,'synthetic_unexecuted_bindings':10,'note':'Only the original three stand signing identities execute; additional configured roles test maximum decoding/validation work and do not claim independent signed actions.'}

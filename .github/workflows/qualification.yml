@@ -1,4 +1,4 @@
-name: SDK067 procurement-council qualification
+name: SDK068 procurement-council qualification
 on:
   push:
   pull_request:
@@ -16,12 +16,12 @@ jobs:
       - name: Install pinned guest compiler
         run: rustup toolchain install 1.99.1 --profile minimal --target wasm32-unknown-unknown
       - name: Download and verify official pinned SDK
-        run: bash scripts/install-sdk067.sh
+        run: bash scripts/install-sdk068.sh
       - name: Native regressions, deployment build and actual local WASM
-        run: bash scripts/check-sdk067.sh
+        run: bash scripts/check-sdk068.sh
       - name: Preserve qualification results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: sdk067-procurement-council-qualification
-          path: evidence/sdk067/
+          name: sdk068-procurement-council-qualification
+          path: evidence/sdk068/
