@@ -1,3 +1,5 @@
+> SDK 0.6.8 migration: see [MIGRATION-SDK068.md](MIGRATION-SDK068.md) for current local build and validation. [SDK 0.6.7](MIGRATION-SDK067.md) is historical.
+
 # AVM Procurement Council
 
 [Review guide](docs/REVIEW.md) · [CI workflow](.github/workflows/qualification.yml)

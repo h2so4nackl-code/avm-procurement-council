@@ -11,6 +11,7 @@ name = "avm-procurement-council"
 version = "0.1.0"
 dependencies = [
  "avm-contract-sdk",
+ "avm-wallet-gateway",
 ]
 
 [[package]]
@@ -19,4 +20,12 @@ version = "0.1.0"
 dependencies = [
  "avm-contract-sdk",
  "avm-procurement-council",
+ "avm-wallet-gateway",
+]
+
+[[package]]
+name = "avm-wallet-gateway"
+version = "0.1.0"
+dependencies = [
+ "avm-contract-sdk",
 ]
